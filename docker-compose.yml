@@ -1,0 +1,135 @@
+services:
+  postgres:
+    container_name: postgres
+    image: postgres
+    pull_policy: missing
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      PG_DATA: /data/postgres
+    volumes:
+      - ./postgres:/data/postgres
+    expose:
+      - "${POSTGRES_PORT}"
+    ports:
+      - "${POSTGRES_PORT}:${POSTGRES_PORT}"
+    command: ["postgres", "-p", "${POSTGRES_PORT}"]
+    restart: always
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -p ${POSTGRES_PORT} -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+  server-discovery:
+    build:
+      context: .
+      args:
+        SERVICE: server-discovery
+    environment:
+      PORT: ${SERVER_DISCOVERY_PORT}
+      JWT_SECRET: ${JWT_SECRET}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://localhost:${SERVER_DISCOVERY_PORT}/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  product:
+    build:
+      context: .
+      args:
+        SERVICE: product
+    environment:
+      PORT: ${PRODUCT_PORT}
+      DATABASE_URL: "host=${POSTGRES_HOST} user=${POSTGRES_USER} password=${POSTGRES_PASSWORD} dbname=${POSTGRES_DB} port=${POSTGRES_PORT} sslmode=${POSTGRES_SSLMODE}"
+      DISCOVERY_URL: http://server-discovery:${SERVER_DISCOVERY_PORT}
+      SERVICE_URL: http://product:${PRODUCT_PORT}
+      JWT_SECRET: ${JWT_SECRET}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      server-discovery:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://localhost:${PRODUCT_PORT}/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  inventory:
+    build:
+      context: .
+      args:
+        SERVICE: inventory
+    environment:
+      PORT: ${INVENTORY_PORT}
+      DATABASE_URL: "host=${POSTGRES_HOST} user=${POSTGRES_USER} password=${POSTGRES_PASSWORD} dbname=${POSTGRES_DB} port=${POSTGRES_PORT} sslmode=${POSTGRES_SSLMODE}"
+      DISCOVERY_URL: http://server-discovery:${SERVER_DISCOVERY_PORT}
+      SERVICE_URL: http://inventory:${INVENTORY_PORT}
+      JWT_SECRET: ${JWT_SECRET}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      server-discovery:
+        condition: service_healthy
+      product:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://localhost:${INVENTORY_PORT}/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  order:
+    build:
+      context: .
+      args:
+        SERVICE: order
+    environment:
+      PORT: ${ORDER_PORT}
+      DATABASE_URL: "host=${POSTGRES_HOST} user=${POSTGRES_USER} password=${POSTGRES_PASSWORD} dbname=${POSTGRES_DB} port=${POSTGRES_PORT} sslmode=${POSTGRES_SSLMODE}"
+      DISCOVERY_URL: http://server-discovery:${SERVER_DISCOVERY_PORT}
+      SERVICE_URL: http://order:${ORDER_PORT}
+      JWT_SECRET: ${JWT_SECRET}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      server-discovery:
+        condition: service_healthy
+      inventory:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://localhost:${ORDER_PORT}/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  api-gateway:
+    build:
+      context: .
+      args:
+        SERVICE: api-gateway
+    environment:
+      PORT: ${API_GATEWAY_PORT}
+      DISCOVERY_URL: http://server-discovery:${SERVER_DISCOVERY_PORT}
+      JWT_SECRET: ${JWT_SECRET}
+      AUTH_API_KEY: ${AUTH_API_KEY}
+    depends_on:
+      server-discovery:
+        condition: service_healthy
+      product:
+        condition: service_healthy
+      order:
+        condition: service_healthy
+    ports:
+      - "${API_GATEWAY_HOST_PORT}:${API_GATEWAY_PORT}"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://localhost:${API_GATEWAY_PORT}/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  postgres-data:
