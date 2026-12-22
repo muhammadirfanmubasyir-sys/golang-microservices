@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/example/golang-microservices/internal/discovery"
 	"github.com/gin-gonic/gin"
+	"github.com/muhammadirfanmubasyir-sys/golang-microservices/internal/discovery"
 )
 
 func TestTokenEndpointUsesAPIPrefix(t *testing.T) {
